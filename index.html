@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#101b24">
+  <title>SURVIVAL NOVA</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="https://cdn.babylonjs.com/babylon.js"></script>
+  <script defer src="./src/main.js"></script>
+</head>
+<body>
+  <main id="game">
+    <canvas id="renderCanvas" aria-label="SURVIVAL NOVA game"></canvas>
+    <section class="hud" aria-label="Game interface">
+      <div class="top-left"><div class="brand">SURVIVAL <b>NOVA</b></div><div id="coords">X: 0　Y: 0　Z: 0</div></div>
+      <div class="top-right"><div class="world-tag">WORLD 01 <span>● ONLINE</span></div><div id="miniMap"><canvas id="mapCanvas" width="120" height="120"></canvas><i></i></div></div>
+      <div class="status-bars"><div class="bar-line"><span>♥</span><div class="bar"><i id="healthFill" class="health"></i></div></div><div class="bar-line"><span>◆</span><div class="bar"><i id="foodFill" class="food"></i></div></div></div>
+      <div id="crosshair"></div>
+      <div class="bottom-ui"><div class="hint" id="hint">クリックしてゲーム開始</div><div id="hotbar" class="hotbar"></div><div class="desktop-help">WASD 移動　 SPACE ジャンプ　 左クリック 採掘　 右クリック 設置</div></div>
+      <div id="mobileControls" class="mobile-controls">
+        <div id="joystick" class="joystick"><div class="stick"></div></div>
+        <div class="touch-actions"><button id="jumpBtn">↑<small>JUMP</small></button><button id="mineBtn">⛏<small>MINE</small></button><button id="placeBtn">▣<small>PLACE</small></button></div>
+        <div class="look-hint">右側をドラッグして視点操作</div>
+      </div>
+      <div id="message" class="message"></div>
+    </section>
+  </main>
+</body>
+</html>
