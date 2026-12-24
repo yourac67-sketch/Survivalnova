@@ -36,8 +36,8 @@ export class BloxdInputController {
   private readonly handleClick = (): void => {
     if (window.matchMedia("(pointer:fine)").matches && document.pointerLockElement !== this.canvas) {
       try {
-        const result = this.canvas.requestPointerLock();
-        if (result instanceof Promise) void result.catch(() => undefined);
+        const result = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined;
+        if (result) void result.catch(() => undefined);
       } catch {
         // Pointer lock is optional; touch controls remain available.
       }
