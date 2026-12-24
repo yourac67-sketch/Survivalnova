@@ -1,3 +1,6 @@
+import { BloxdInputController } from "./engine/BloxdInputController.ts";
+import voxelDisplayShader from "./shaders/voxel-display.glsl?raw";
+
 (() => {
   "use strict";
 
@@ -25,10 +28,10 @@
   scene.fogColor = new B.Color3(0.52, 0.76, 0.91);
 
   const camera = new B.UniversalCamera("survivor", new B.Vector3(16, 9, 16), scene);
-  camera.attachControl(canvas, true);
-  camera.speed = 0.18;
-  camera.angularSensibility = 2600;
-  camera.inertia = 0.72;
+  // Camera input is handled by the typed Bloxd-style input controller.
+  camera.fov = 1.36;
+  camera.angularSensibility = 1;
+  camera.inertia = 0;
   camera.applyGravity = false;
   camera.checkCollisions = true;
   camera.ellipsoid = new B.Vector3(0.34, 0.9, 0.34);
@@ -93,9 +96,11 @@
   let lastMap = 0;
   let lastHud = 0;
   let lastMessageTimer = 0;
-  let mobileLookId = null;
-  let mobileLookX = 0;
-  let mobileLookY = 0;
+  let doubleTapSprintUntil = 0;
+  let lastForwardTap = 0;
+  let crouching = false;
+  let heldBlock = null;
+  let heldArm = null;
   const joy = { x: 0, y: 0, pointer: null };
   const keys = Object.create(null);
 
@@ -252,7 +257,7 @@
     blocks.forEach(block => {
       if (block.x < minX || block.x >= maxX || block.z < minZ || block.z >= maxZ) return;
       const type = block.type;
-      if (!grouped[type]) grouped[type] = { positions: [], normals: [], uvs: [], indices: [] };
+      if (!grouped[type]) grouped[type] = { positions: [], normals: [], uvs: [], colors: [], indices: [] };
       const data = grouped[type];
       faceDefs.forEach(face => {
         const nx = block.x + face.n[0], ny = block.y + face.n[1], nz = block.z + face.n[2];
@@ -265,6 +270,8 @@
           data.positions.push(block.x + point[0], block.y + point[1], block.z + point[2]);
           data.normals.push(face.n[0], face.n[1], face.n[2]);
           data.uvs.push(uvCorners[index][0], uvCorners[index][1]);
+          const faceLight = face.n[1] > 0 ? 1.12 : face.n[1] < 0 ? 0.62 : (face.n[0] < 0 || face.n[2] < 0) ? 0.84 : 0.96;
+          data.colors.push(faceLight, faceLight, faceLight, 1);
         });
         data.indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
       });
@@ -279,7 +286,9 @@
       vertexData.indices = data.indices;
       vertexData.normals = data.normals;
       vertexData.uvs = data.uvs;
+      vertexData.colors = data.colors;
       vertexData.applyToMesh(mesh, true);
+      materials[type].useVertexColor = true;
       mesh.material = materials[type];
       mesh.checkCollisions = type !== "water";
       mesh.isPickable = true;
@@ -345,6 +354,35 @@
   camera.position.set(16, surfaceHeight(16, 16) + 1.75, 16);
   lastGroundY = camera.position.y - 1.75;
 
+  // First-person hand and held block give the camera a tangible game-world anchor.
+  const armMaterial = new B.StandardMaterial("firstPersonArmMaterial", scene);
+  armMaterial.diffuseColor = new B.Color3(0.12, 0.24, 0.22);
+  armMaterial.specularColor = new B.Color3(0.06, 0.06, 0.06);
+  heldArm = B.MeshBuilder.CreateBox("firstPersonArm", { width: 0.16, height: 0.34, depth: 0.18 }, scene);
+  heldArm.parent = camera;
+  heldArm.position.set(0.43, -0.47, 0.78);
+  heldArm.rotation.z = -0.16;
+  heldArm.material = armMaterial;
+  heldArm.isPickable = false;
+  heldArm.checkCollisions = false;
+  heldBlock = B.MeshBuilder.CreateBox("firstPersonHeldBlock", { size: 0.24 }, scene);
+  heldBlock.parent = camera;
+  heldBlock.position.set(0.34, -0.26, 0.66);
+  heldBlock.rotation.set(0.28, 0.52, 0.18);
+  heldBlock.material = materials.wood;
+  heldBlock.isPickable = false;
+  heldBlock.checkCollisions = false;
+
+  // Small WebGL post-process keeps the image crisp while adding subtle voxel-game contrast.
+  B.Effect.ShadersStore["novaDisplayPixelShader"] = voxelDisplayShader;
+  const displayPostProcess = new B.PostProcess("novaDisplay", "novaDisplay", ["screenSize", "pixelStep"], null, 1, camera);
+  displayPostProcess.onApply = effect => {
+    effect.setFloat2("screenSize", engine.getRenderWidth(), engine.getRenderHeight());
+    effect.setFloat("pixelStep", window.innerWidth < 700 ? 1.15 : 1.0);
+  };
+  scene.imageProcessingConfiguration.contrast = 1.08;
+  scene.imageProcessingConfiguration.exposure = 1.04;
+
   function addItem(type, amount) {
     if (!(type in inventory) || amount <= 0) return;
     inventory[type] = Math.min(999, inventory[type] + amount);
@@ -407,6 +445,12 @@
       showMessage(itemLabel(type) + " を選択中のスロットにセット");
     }
   }
+  function updateHeldItem() {
+    if (!heldBlock) return;
+    const type = hotbarItems[selectedSlot];
+    heldBlock.material = materials[type] || materials.wood;
+    heldBlock.setEnabled(Boolean(itemInfo[type]?.place) && (inventory[type] || 0) > 0);
+  }
   function drawHotbar() {
     hotbar.innerHTML = "";
     hotbarItems.forEach((type, index) => {
@@ -422,6 +466,7 @@
       });
       hotbar.appendChild(button);
     });
+    updateHeldItem();
   }
   function drawInventory() {
     inventoryGrid.innerHTML = "";
@@ -630,7 +675,7 @@
   }
 
   function updateSurvival(deltaSeconds) {
-    const running = sprinting && (Math.abs(joy.x) + Math.abs(joy.y) > 0.1 || Object.keys(keys).some(k => keys[k] && ["KeyW","KeyA","KeyS","KeyD","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(k)));
+    const running = (sprinting || performance.now() < doubleTapSprintUntil) && (Math.abs(joy.x) + Math.abs(joy.y) > 0.1 || Object.keys(keys).some(k => keys[k] && ["KeyW","KeyA","KeyS","KeyD","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(k)));
     if (running && stamina > 0) {
       stamina = Math.max(0, stamina - deltaSeconds * 10);
       hunger = Math.max(0, hunger - deltaSeconds * 0.12);
@@ -712,6 +757,12 @@
     if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.code)) event.preventDefault();
     if (event.repeat) return;
     if (event.code === "Space") jump();
+    if (event.code === "KeyW") {
+      const now = performance.now();
+      if (now - lastForwardTap < 300) doubleTapSprintUntil = now + 900;
+      lastForwardTap = now;
+    }
+    if (["KeyC", "KeyZ", "ControlLeft", "CapsLock"].includes(event.code)) crouching = true;
     if (event.code === "ShiftLeft" || event.code === "ShiftRight") setSprint(true);
     if (event.code === "KeyE" || event.code === "KeyI") toggleInventory();
     if (event.code === "KeyF") drinkWater();
@@ -724,42 +775,33 @@
   }
   function handleKeyUp(event) {
     keys[event.code] = false;
+    if (["KeyC", "KeyZ", "ControlLeft", "CapsLock"].includes(event.code)) crouching = false;
     if (event.code === "ShiftLeft" || event.code === "ShiftRight") setSprint(false);
   }
   window.addEventListener("keydown", handleKeyDown);
   window.addEventListener("keyup", handleKeyUp);
 
-  canvas.addEventListener("contextmenu", event => event.preventDefault());
-  canvas.addEventListener("pointerdown", event => {
-    if (event.pointerType === "mouse") {
-      if (document.pointerLockElement === canvas) {
-        if (event.button === 0) mineBlock();
-        if (event.button === 2) placeBlock();
+  const inputController = new BloxdInputController(canvas, camera, {
+    onMine: mineBlock,
+    onPlace: placeBlock,
+    onPick: () => {
+      const target = nearestBlock();
+      const block = target ? getBlock(target.x, target.y, target.z) : null;
+      if (block && inventory[block.type] > 0) {
+        hotbarItems[selectedSlot] = block.type;
+        drawHotbar();
+        showMessage(itemLabel(block.type) + " を選択しました");
       }
-    } else if (event.clientX > window.innerWidth * 0.36 && !inventoryOpen) {
-      mobileLookId = event.pointerId;
-      mobileLookX = event.clientX;
-      mobileLookY = event.clientY;
-      canvas.setPointerCapture(event.pointerId);
+    },
+    onHotbarWheel: direction => {
+      selectedSlot = (selectedSlot + (direction > 0 ? 1 : 4)) % 5;
+      drawHotbar();
+    },
+    onLockChange: locked => {
+      document.getElementById("hint").textContent = locked
+        ? "ESCでマウス操作を解除 · Eで持ち物を開く"
+        : "クリックして開始 · E: インベントリ · F: 水を飲む";
     }
-  });
-  canvas.addEventListener("pointermove", event => {
-    if (event.pointerId !== mobileLookId) return;
-    const dx = event.clientX - mobileLookX;
-    const dy = event.clientY - mobileLookY;
-    camera.rotation.y += dx * 0.004;
-    camera.rotation.x = Math.max(-1.42, Math.min(1.42, camera.rotation.x + dy * 0.004));
-    mobileLookX = event.clientX;
-    mobileLookY = event.clientY;
-  });
-  const releaseLook = () => { mobileLookId = null; };
-  canvas.addEventListener("pointerup", releaseLook);
-  canvas.addEventListener("pointercancel", releaseLook);
-  canvas.addEventListener("click", () => {
-    if (matchMedia("(pointer:fine)").matches && !document.pointerLockElement && !inventoryOpen) canvas.requestPointerLock?.();
-  });
-  document.addEventListener("pointerlockchange", () => {
-    document.getElementById("hint").textContent = document.pointerLockElement === canvas ? "ESCでマウス操作を解除 · Eで持ち物を開く" : "画面をクリックして開始 · E: インベントリ · F: 水を飲む";
   });
 
   const joystick = document.getElementById("joystick");
@@ -792,6 +834,9 @@
   document.getElementById("mineBtn").addEventListener("click", mineBlock);
   document.getElementById("placeBtn").addEventListener("click", placeBlock);
   document.getElementById("drinkBtn").addEventListener("click", drinkWater);
+  const crouchButton = document.getElementById("crouchBtn");
+  crouchButton.addEventListener("pointerdown", event => { event.preventDefault(); crouching = true; crouchButton.classList.add("active"); });
+  ["pointerup", "pointercancel", "pointerleave"].forEach(name => crouchButton.addEventListener(name, () => { crouching = false; crouchButton.classList.remove("active"); }));
   const sprintButton = document.getElementById("sprintBtn");
   sprintButton.addEventListener("pointerdown", event => { event.preventDefault(); setSprint(true); });
   ["pointerup", "pointercancel", "pointerleave"].forEach(name => sprintButton.addEventListener(name, () => setSprint(false)));
@@ -800,30 +845,31 @@
   window.addEventListener("beforeunload", () => saveGame(false));
   document.addEventListener("visibilitychange", () => { if (document.hidden) saveGame(false); });
 
-  const spawn = camera.position.clone();
   function updateMovement(dt) {
-    const sprintActive = sprinting && stamina > 0;
-    camera.speed = sprintActive ? 0.29 : 0.18;
-    if (sprintActive && Math.abs(joy.x) + Math.abs(joy.y) > 0.08) {
-      const forward = camera.getDirection(B.Axis.Z);
-      const right = camera.getDirection(B.Axis.X);
-      forward.y = 0; right.y = 0; forward.normalize(); right.normalize();
-      camera.cameraDirection.x += (-forward.x * joy.y + right.x * joy.x) * 0.012 * dt;
-      camera.cameraDirection.z += (-forward.z * joy.y + right.z * joy.x) * 0.012 * dt;
-    } else if (Math.abs(joy.x) + Math.abs(joy.y) > 0.03) {
-      const forward = camera.getDirection(B.Axis.Z);
-      const right = camera.getDirection(B.Axis.X);
-      forward.y = 0; right.y = 0; forward.normalize(); right.normalize();
-      camera.cameraDirection.x += (-forward.x * joy.y + right.x * joy.x) * 0.012 * dt;
-      camera.cameraDirection.z += (-forward.z * joy.y + right.z * joy.x) * 0.012 * dt;
-    }
-    camera.cameraDirection.y = 0;
-    if (Math.abs(camera.position.x) < 0.2) camera.position.x = 0.2;
-    if (Math.abs(camera.position.z) < 0.2) camera.position.z = 0.2;
-    if (camera.position.x > WORLD.size - 0.2) camera.position.x = WORLD.size - 0.2;
-    if (camera.position.z > WORLD.size - 0.2) camera.position.z = WORLD.size - 0.2;
+    const sprintActive = (sprinting || performance.now() < doubleTapSprintUntil) && stamina > 0 && !crouching;
+    const eyeHeight = crouching ? 1.38 : 1.75;
+    camera.ellipsoid = new B.Vector3(0.34, crouching ? 0.56 : 0.9, 0.34);
+    camera.ellipsoidOffset = new B.Vector3(0, crouching ? -0.46 : -0.7, 0);
 
-    const ground = surfaceHeight(camera.position.x, camera.position.z) + 1.75;
+    const forwardInput = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) - joy.y;
+    const sideInput = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + joy.x;
+    const forward = camera.getDirection(B.Axis.Z);
+    const right = camera.getDirection(B.Axis.X);
+    forward.y = 0;
+    right.y = 0;
+    forward.normalize();
+    right.normalize();
+    const movement = forward.scale(forwardInput).add(right.scale(sideInput));
+    const magnitude = movement.length();
+    if (magnitude > 0.001) {
+      movement.scaleInPlace(1 / magnitude);
+      const speed = sprintActive ? 0.29 : crouching ? 0.085 : 0.18;
+      camera.moveWithCollisions(movement.scale(speed * dt));
+    }
+
+    camera.position.x = Math.max(0.2, Math.min(WORLD.size - 0.2, camera.position.x));
+    camera.position.z = Math.max(0.2, Math.min(WORLD.size - 0.2, camera.position.z));
+    const ground = surfaceHeight(camera.position.x, camera.position.z) + eyeHeight;
     const wasGrounded = grounded;
     verticalVelocity -= 0.018 * dt;
     camera.position.y += verticalVelocity * dt;
@@ -842,6 +888,11 @@
       health = Math.max(0, health - 30);
       camera.position.y = ground;
       verticalVelocity = 0;
+    }
+    if (heldArm && heldBlock) {
+      const swing = magnitude > 0.05 ? Math.sin(performance.now() * (sprintActive ? 0.018 : 0.012)) * 0.025 : 0;
+      heldArm.position.y = -0.47 + swing;
+      heldBlock.position.y = -0.26 + swing;
     }
   }
 

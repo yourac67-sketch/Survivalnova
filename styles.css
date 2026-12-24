@@ -45,7 +45,7 @@ button{font:inherit;color:inherit}
 .touch-actions{position:absolute;right:18px;bottom:27px;display:grid;grid-template-columns:repeat(2,58px);gap:8px;pointer-events:auto}
 .touch-button{height:55px;border:1px solid #ffffff70;border-radius:13px;background:linear-gradient(145deg,#183a39e8,#10212be8);color:#fff;font-size:21px;box-shadow:0 4px 12px #0007;touch-action:manipulation;cursor:pointer}
 .touch-button small{display:block;font-size:7px;letter-spacing:1px;color:#d8eee4}
-.sprint-button{grid-column:2}
+.sprint-button{grid-column:2}.crouch-button{grid-column:1}
 .look-hint{position:absolute;right:15px;top:49%;font-size:8px;color:#ffffff75;writing-mode:vertical-rl;letter-spacing:1px}
 .message{position:absolute;top:23%;left:50%;transform:translateX(-50%) translateY(-5px);padding:9px 15px;border-radius:9px;background:#10252bea;border:1px solid #ffffff3f;font-size:11px;opacity:0;transition:opacity .2s,transform .2s;white-space:nowrap}
 .message.show{opacity:1;transform:translateX(-50%) translateY(0)}
@@ -97,3 +97,7 @@ button{font:inherit;color:inherit}
  .joystick{width:84px;height:84px;bottom:10px}.touch-actions{bottom:9px}.touch-button{height:39px}
  .inventory-panel{max-height:calc(100% - 12px);padding:10px}.panel-columns{grid-template-columns:1fr 1fr}
 }
+/* Additional touch affordances for the Bloxd-style control layout. */
+.touch-button.active{border-color:#a4f5d5;background:linear-gradient(145deg,#286d58f2,#174438f2);box-shadow:0 0 14px #67e4b766}
+#renderCanvas{cursor:crosshair}
+#renderCanvas:focus{outline:none}

@@ -8,7 +8,7 @@
   <title>SURVIVAL NOVA</title>
   <link rel="stylesheet" href="./styles.css">
   <script src="https://cdn.babylonjs.com/babylon.js"></script>
-  <script defer src="./src/main.js"></script>
+  <script type="module" src="./src/main.js"></script>
 </head>
 <body>
   <main id="game">
@@ -39,7 +39,7 @@
       <div class="bottom-ui">
         <div id="hint" class="hint">画面をクリックして開始 · E: インベントリ · F: 水を飲む</div>
         <div id="hotbar" class="hotbar"></div>
-        <div class="desktop-help">WASD 移動　 SPACE ジャンプ　 SHIFT ダッシュ　 左クリック 採掘　 右クリック 設置　 E インベントリ</div>
+        <div class="desktop-help">WASD 移動　 SPACE ジャンプ　 SHIFT / W連打 ダッシュ　 C / Z しゃがみ　 左クリック 採掘　 右クリック 設置　 ホイールで選択</div>
       </div>
 
       <div id="mobileControls" class="mobile-controls">
@@ -51,6 +51,7 @@
           <button id="placeBtn" class="touch-button">▣<small>PLACE</small></button>
           <button id="drinkBtn" class="touch-button">💧<small>DRINK</small></button>
           <button id="sprintBtn" class="touch-button sprint-button">»<small>SPRINT</small></button>
+          <button id="crouchBtn" class="touch-button crouch-button">↓<small>CROUCH</small></button>
         </div>
       </div>
 
